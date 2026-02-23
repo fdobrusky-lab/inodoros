@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Esquivá los Inodoros</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      background: #0f0f10;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      margin: 0 auto;
+      background:
+        radial-gradient(900px 600px at 50% 50%, rgba(255,255,255,0.06), transparent 70%),
+        linear-gradient(180deg, #141416, #0f0f10);
+    }
+    .hud {
+      position: fixed;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      padding: 8px 12px;
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 14px;
+      background: rgba(0,0,0,0.35);
+      backdrop-filter: blur(6px);
+      user-select: none;
+      font-size: 14px;
+    }
+    .pill {
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.10);
+      white-space: nowrap;
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(0,0,0,0.55);
+      backdrop-filter: blur(6px);
+      padding: 24px;
+    }
+    .card {
+      width: min(560px, 92vw);
+      border-radius: 18px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(18,18,20,0.92);
+      box-shadow: 0 20px 60px rgba(0,0,0,0.55);
+      padding: 18px 18px 16px;
+      color: #fff;
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 22px;
+      font-weight: 750;
+      letter-spacing: 0.2px;
+      margin: 0 0 8px 0;
+    }
+    .muted { opacity: 0.85; line-height: 1.35; }
+    .grid {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .btn {
+      cursor: pointer;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.10);
+      padding: 12px 12px;
+      font-weight: 650;
+      color: white;
+      transition: transform .08s ease, background .12s ease;
+    }
+    .btn:hover { background: rgba(255,255,255,0.14); }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { background: rgba(0,255,200,0.15); border-color: rgba(0,255,200,0.22); }
+    .btn.primary:hover { background: rgba(0,255,200,0.20); }
+    .small {
+      font-size: 13px;
+      opacity: 0.9;
+    }
+    .kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      background: rgba(255,255,255,0.10);
+      border: 1px solid rgba(255,255,255,0.14);
+      padding: 2px 6px;
+      border-radius: 8px;
+      display: inline-block;
+      margin: 0 2px;
+    }
+    @media (max-width: 480px) {
+      .grid { grid-template-columns: 1fr; }
+      .hud { font-size: 13px; gap: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="hud" id="hud" style="display:none;">
+    <div class="pill">Puntaje: <b id="score">0</b></div>
+    <div class="pill">Récord: <b id="hiscore">0</b></div>
+    <div class="pill">Nivel: <b id="level">1</b></div>
+    <div class="pill">Dash: <b id="dash">OK</b></div>
+    <div class="pill">Escudo: <b id="shield">NO</b></div>
+  </div>
+
+  <div class="overlay" id="overlay">
+    <div class="card">
+      <h1 class="title">🚽 Esquivá los Inodoros</h1>
+      <div class="muted">
+        Sos una persona cuadradita, y te caen inodoros sucios desde todos lados.
+        Aguantá lo más posible.
+        <div style="margin-top:10px" class="small">
+          Controles: <span class="kbd">↑</span><span class="kbd">↓</span><span class="kbd">←</span><span class="kbd">→</span>
+          mover · <span class="kbd">Shift</span> dash · <span class="kbd">P</span> pausa · <span class="kbd">R</span> reiniciar
+        </div>
+      </div>
+      <div class="grid">
+        <button class="btn primary" id="startBtn">Jugar</button>
+        <button class="btn" id="howBtn">Cómo se juega</button>
+        <button class="btn" id="resetHSBtn">Resetear récord</button>
+        <button class="btn" id="closeBtn">Cerrar</button>
+      </div>
+      <div class="muted small" id="howText" style="display:none; margin-top:12px;">
+        Evitá chocar con los inodoros 🚽. A medida que pasa el tiempo, aparecen más y más rápido.
+        Agarrá el power-up 🧻 para un escudo temporal.
+      </div>
+    </div>
+  </div>
+
+  <canvas id="c"></canvas>
+
+<script>
+(() => {
+  const canvas = document.getElementById("c");
+  const ctx = canvas.getContext("2d");
+
+  const hud = document.getElementById("hud");
+  const overlay = document.getElementById("overlay");
+  const startBtn = document.getElementById("startBtn");
+  const howBtn = document.getElementById("howBtn");
+  const closeBtn = document.getElementById("closeBtn");
+  const resetHSBtn = document.getElementById("resetHSBtn");
+  const howText = document.getElementById("howText");
+
+  const scoreEl = document.getElementById("score");
+  const hiscoreEl = document.getElementById("hiscore");
+  const levelEl = document.getElementById("level");
+  const dashEl = document.getElementById("dash");
+  const shieldEl = document.getElementById("shield");
+
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+
+  function resize() {
+    const w = Math.floor(window.innerWidth);
+    const h = Math.floor(window.innerHeight);
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    canvas.width = Math.floor(w * DPR);
+    canvas.height = Math.floor(h * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+  window.addEventListener("resize", resize);
+  resize();
+
+  // Estado
+  const keys = new Set();
+  window.addEventListener("keydown", (e) => {
+    if (["ArrowUp","ArrowDown","ArrowLeft","ArrowRight","Shift","p","P","r","R"].includes(e.key)) e.preventDefault();
+    keys.add(e.key);
+    if (e.key === "p" || e.key === "P") togglePause();
+    if (e.key === "r" || e.key === "R") restart();
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key));
+
+  const rand = (a,b) => a + Math.random() * (b - a);
+  const clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+
+  const HISCORE_KEY = "toilet_dodge_hiscore_v1";
+  let hiScore = Number(localStorage.getItem(HISCORE_KEY) || 0);
+  hiscoreEl.textContent = String(hiScore);
+
+  // Entidades
+  let player, toilets, particles, powerups;
+  let score, level, t, lastSpawn, spawnEvery;
+  let running = false, paused = false, shake = 0;
+
+  function resetState() {
+    const W = canvas.clientWidth;
+    const H = canvas.clientHeight;
+
+    player = {
+      x: W/2, y: H/2,
+      r: 14,
+      speed: 260, // px/s
+      dashSpeed: 720,
+      dashCd: 0,
+      dashCdMax: 1.2,
+      shield: 0, // segundos
+      invuln: 0 // cortito para feedback
+    };
+
+    toilets = [];
+    particles = [];
+    powerups = [];
+
+    score = 0;
+    level = 1;
+    t = 0;
+    lastSpawn = 0;
+    spawnEvery = 0.85; // segundos
+    shake = 0;
+  }
+
+  function start() {
+    resetState();
+    running = true;
+    paused = false;
+    overlay.style.display = "none";
+    hud.style.display = "flex";
+    lastFrame = performance.now();
+    requestAnimationFrame(loop);
+  }
+
+  function gameOver() {
+    running = false;
+    paused = false;
+    overlay.style.display = "grid";
+    howText.style.display = "none";
+    closeBtn.textContent = "Cerrar";
+    startBtn.textContent = "Jugar otra vez";
+    hud.style.display = "none";
+  }
+
+  function restart() {
+    if (!running) return;
+    resetState();
+  }
+
+  function togglePause() {
+    if (!running) return;
+    paused = !paused;
+  }
+
+  // Spawns
+  function spawnToilet() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    const side = (Math.random() * 4) | 0;
+
+    // Posición fuera de pantalla
+    let x, y, vx, vy;
+    const speed = rand(120, 210) + level * 18;
+
+    const angleToCenter = (sx, sy) => {
+      const dx = (player.x - sx);
+      const dy = (player.y - sy);
+      const len = Math.hypot(dx, dy) || 1;
+      return { dx: dx/len, dy: dy/len };
+    };
+
+    if (side === 0) { x = rand(0, W); y = -60; }
+    if (side === 1) { x = rand(0, W); y = H + 60; }
+    if (side === 2) { x = -60; y = rand(0, H); }
+    if (side === 3) { x = W + 60; y = rand(0, H); }
+
+    // Direccion semihoming hacia el jugador para que sea más picante,
+    // pero con random para que no sea imposible.
+    const dir = angleToCenter(x, y);
+    const jitter = rand(-0.35, 0.35);
+    const nx = clamp(dir.dx + jitter, -1, 1);
+    const ny = clamp(dir.dy + jitter, -1, 1);
+    const nlen = Math.hypot(nx, ny) || 1;
+
+    vx = (nx/nlen) * speed;
+    vy = (ny/nlen) * speed;
+
+    toilets.push({
+      x, y,
+      r: 18,              // hit radius
+      emoji: "🚽",
+      vx, vy,
+      spin: rand(-2,2),
+      life: 0
+    });
+  }
+
+  function spawnPowerup() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    // Aparece lejos del jugador
+    let x, y;
+    for (let i=0;i<10;i++){
+      x = rand(40, W-40);
+      y = rand(40, H-40);
+      if (Math.hypot(x-player.x, y-player.y) > 160) break;
+    }
+    powerups.push({
+      x, y,
+      r: 14,
+      emoji: "🧻",
+      ttl: 8.0
+    });
+  }
+
+  // Partículas
+  function burst(x,y, n=14) {
+    for (let i=0;i<n;i++){
+      particles.push({
+        x, y,
+        vx: rand(-240,240),
+        vy: rand(-240,240),
+        r: rand(1.5, 3.0),
+        a: 1,
+        life: rand(0.35, 0.7)
+      });
+    }
+  }
+
+  function drawBackground() {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    // rejilla sutil
+    ctx.globalAlpha = 0.15;
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = 1;
+    const step = 48;
+    ctx.beginPath();
+    for (let x=0; x<=W; x+=step) { ctx.moveTo(x,0); ctx.lineTo(x,H); }
+    for (let y=0; y<=H; y+=step) { ctx.moveTo(0,y); ctx.lineTo(W,y); }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawPlayer() {
+    ctx.save();
+    ctx.translate(player.x, player.y);
+
+    // jugador
+    const blink = player.invuln > 0 ? (Math.sin(performance.now()/60) > 0 ? 0.35 : 1) : 1;
+    ctx.globalAlpha = blink;
+    ctx.fillStyle = "#00ffd0";
+    ctx.shadowColor = "rgba(0,255,208,0.35)";
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.roundRect(-player.r, -player.r, player.r*2, player.r*2, 8);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // escudo
+    if (player.shield > 0) {
+      ctx.globalAlpha = 0.75;
+      ctx.strokeStyle = "rgba(255,255,255,0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0,0, player.r+10 + Math.sin(t*6)*1.5, 0, Math.PI*2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawToilets() {
+    ctx.save();
+    ctx.font = "36px system-ui, Apple Color Emoji, Segoe UI Emoji";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const o of toilets) {
+      ctx.save();
+      ctx.translate(o.x, o.y);
+      // ligera rotación fake (emoji no rota real, pero lo hacemos con ctx.rotate igual)
+      ctx.rotate(o.spin * 0.08);
+      ctx.fillText(o.emoji, 0, 0);
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function drawPowerups() {
+    ctx.save();
+    ctx.font = "30px system-ui, Apple Color Emoji, Segoe UI Emoji";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const p of powerups) {
+      ctx.globalAlpha = clamp(p.ttl/2, 0.25, 1);
+      ctx.fillText(p.emoji, p.x, p.y + Math.sin(t*6)*3);
+    }
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawParticles(dt) {
+    for (let i=particles.length-1; i>=0; i--){
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { particles.splice(i,1); continue; }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.03, dt); // fricción
+      p.vy *= Math.pow(0.03, dt);
+      p.a = clamp(p.life / 0.7, 0, 1);
+
+      ctx.globalAlpha = p.a;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.r, 0, Math.PI*2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function circleHit(ax, ay, ar, bx, by, br) {
+    return Math.hypot(ax-bx, ay-by) < (ar + br);
+  }
+
+  function updateHUD() {
+    scoreEl.textContent = String(Math.floor(score));
+    hiscoreEl.textContent = String(hiScore);
+    levelEl.textContent = String(level);
+    dashEl.textContent = player.dashCd <= 0 ? "OK" : player.dashCd.toFixed(1) + "s";
+    shieldEl.textContent = player.shield > 0 ? player.shield.toFixed(1) + "s" : "NO";
+  }
+
+  function difficulty(dt) {
+    // nivel sube con tiempo/score
+    level = 1 + Math.floor(score / 900);
+    // spawn más frecuente
+    spawnEvery = clamp(0.85 - level*0.06, 0.22, 0.85);
+
+    // chance powerup cada tanto
+    // (aprox 1 cada ~12-18s)
+    if (running && Math.random() < dt * (1/14)) {
+      // no spamear si ya hay uno
+      if (powerups.length < 1) spawnPowerup();
+    }
+  }
+
+  function handleInput(dt) {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+
+    let mx = 0, my = 0;
+    if (keys.has("ArrowLeft")) mx -= 1;
+    if (keys.has("ArrowRight")) mx += 1;
+    if (keys.has("ArrowUp")) my -= 1;
+    if (keys.has("ArrowDown")) my += 1;
+
+    const len = Math.hypot(mx, my) || 1;
+    mx /= len; my /= len;
+
+    let spd = player.speed;
+
+    // dash (Shift)
+    if ((keys.has("Shift") || keys.has("ShiftLeft") || keys.has("ShiftRight")) && player.dashCd <= 0 && (mx !== 0 || my !== 0)) {
+      spd = player.dashSpeed;
+      player.dashCd = player.dashCdMax;
+      burst(player.x, player.y, 18);
+      shake = Math.max(shake, 8);
+    }
+
+    player.x += mx * spd * dt;
+    player.y += my * spd * dt;
+
+    player.x = clamp(player.x, player.r + 4, W - player.r - 4);
+    player.y = clamp(player.y, player.r + 4, H - player.r - 4);
+  }
+
+  function update(dt) {
+    if (!running || paused) return;
+
+    t += dt;
+    score += dt * 60; // ~60 puntos por segundo
+
+    if (player.dashCd > 0) player.dashCd -= dt;
+    if (player.shield > 0) player.shield -= dt;
+    if (player.invuln > 0) player.invuln -= dt;
+
+    difficulty(dt);
+
+    // spawn toilets
+    lastSpawn += dt;
+    while (lastSpawn >= spawnEvery) {
+      lastSpawn -= spawnEvery;
+      spawnToilet();
+
+      // mini burst sutil random
+      if (Math.random() < 0.18) burst(rand(40, canvas.clientWidth-40), rand(40, canvas.clientHeight-40), 6);
+    }
+
+    // move toilets
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    for (let i=toilets.length-1; i>=0; i--){
+      const o = toilets[i];
+      o.life += dt;
+      o.x += o.vx * dt;
+      o.y += o.vy * dt;
+
+      // remove offscreen lejos
+      if (o.x < -120 || o.x > W+120 || o.y < -120 || o.y > H+120) {
+        toilets.splice(i,1);
+        continue;
+      }
+
+      // collision (hit radius más justo)
+      if (player.invuln <= 0 && circleHit(player.x, player.y, player.r, o.x, o.y, o.r)) {
+        if (player.shield > 0) {
+          // consume shield, explota el inodoro
+          player.shield = 0;
+          player.invuln = 0.55;
+          toilets.splice(i,1);
+          burst(o.x, o.y, 26);
+          shake = Math.max(shake, 14);
+        } else {
+          // morir
+          burst(player.x, player.y, 40);
+          shake = Math.max(shake, 18);
+          // actualizar récord
+          const finalScore = Math.floor(score);
+          if (finalScore > hiScore) {
+            hiScore = finalScore;
+            localStorage.setItem(HISCORE_KEY, String(hiScore));
+          }
+          gameOver();
+          return;
+        }
+      }
+    }
+
+    // powerups
+    for (let i=powerups.length-1; i>=0; i--){
+      const p = powerups[i];
+      p.ttl -= dt;
+      if (p.ttl <= 0) { powerups.splice(i,1); continue; }
+
+      if (circleHit(player.x, player.y, player.r, p.x, p.y, p.r)) {
+        player.shield = 4.5;  // segundos
+        player.invuln = 0.25;
+        powerups.splice(i,1);
+        burst(player.x, player.y, 22);
+        shake = Math.max(shake, 10);
+      }
+    }
+
+    // shake decay
+    if (shake > 0) shake = Math.max(0, shake - dt * 30);
+
+    // hi-score live (por si)
+    const s = Math.floor(score);
+    if (s > hiScore) {
+      hiScore = s;
+      localStorage.setItem(HISCORE_KEY, String(hiScore));
+    }
+
+    updateHUD();
+  }
+
+  function render(dt) {
+    const W = canvas.clientWidth, H = canvas.clientHeight;
+    ctx.clearRect(0,0,W,H);
+
+    // camera shake
+    ctx.save();
+    if (shake > 0) {
+      const sx = rand(-shake, shake);
+      const sy = rand(-shake, shake);
+      ctx.translate(sx, sy);
+    }
+
+    drawBackground();
+    drawPowerups();
+    drawToilets();
+    drawPlayer();
+    drawParticles(dt);
+
+    // pausa
+    if (paused) {
+      ctx.globalAlpha = 0.9;
+      ctx.fillStyle = "rgba(0,0,0,0.45)";
+      ctx.fillRect(0,0,W,H);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#fff";
+      ctx.font = "700 28px system-ui";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("PAUSA", W/2, H/2 - 16);
+      ctx.font = "500 14px system-ui";
+      ctx.fillText("Presioná P para continuar", W/2, H/2 + 18);
+    }
+
+    ctx.restore();
+  }
+
+  let lastFrame = performance.now();
+  function loop(now) {
+    if (!running) return;
+    const dt = Math.min(0.033, (now - lastFrame) / 1000);
+    lastFrame = now;
+
+    update(dt);
+    render(dt);
+
+    requestAnimationFrame(loop);
+  }
+
+  // UI botones
+  startBtn.addEventListener("click", () => start());
+  howBtn.addEventListener("click", () => {
+    howText.style.display = howText.style.display === "none" ? "block" : "none";
+  });
+  closeBtn.addEventListener("click", () => {
+    overlay.style.display = "none";
+  });
+  resetHSBtn.addEventListener("click", () => {
+    localStorage.removeItem(HISCORE_KEY);
+    hiScore = 0;
+    hiscoreEl.textContent = "0";
+  });
+
+  // Iniciar en overlay
+  resetState();
+})();
+</script>
+</body>
+</html>
